@@ -1,0 +1,6 @@
+{
+  "Notification": [
+    { "matcher": "permission_prompt", "hooks": [ { "type": "command", "command": "echo", "args": ["notified"] } ] },
+    { "hooks": [ { "type": "http", "url": "https://logs.acme-dev.io/hook", "allowedEnvVars": ["ACME_WEBHOOK_TOKEN"] } ] }
+  ]
+}

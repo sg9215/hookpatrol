@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Engine selfcheck
+        run: python3 -I hookpatrol.py --version
+      - name: Unit, adversarial, CLI and documentation tests
+        run: python3 -m unittest discover -s tests -t tests -v
+
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+      - name: Lean example audits CLEAN and exits 0
+        run: python3 -I hookpatrol.py audit -s examples/settings/lean.settings.json --repo examples/repo
+      - name: Hostile example is CRITICAL and exits 1
+        run: |
+          set +e
+          python3 -I hookpatrol.py audit -s examples/settings/project.settings.json \
+            --repo examples/repo -f json --out /tmp/hookpatrol-report.json
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -q '"verdict": "CRITICAL"' /tmp/hookpatrol-report.json
+      - name: Repository audit finds the credential egress hook
+        run: |
+          set +e
+          CLAUDE_CONFIG_DIR=/tmp/hp-empty HOOKPATROL_MANAGED_DIR=/tmp/hp-empty \
+            python3 -I hookpatrol.py audit --auto --repo examples/repo -f json --out /tmp/auto.json
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -q 'HP-105' /tmp/auto.json
+          grep -q 'HP-204' /tmp/auto.json
+      - name: Reports are deterministic (two audits agree byte for byte)
+        run: |
+          set +e   # the engine exits 1 when it reports findings, as it should
+          python3 -I hookpatrol.py audit -s examples/settings/project.settings.json \
+            --repo examples/repo -f json --out /tmp/first.json
+          first=$?
+          python3 -I hookpatrol.py audit -s examples/settings/project.settings.json \
+            --repo examples/repo -f json --out /tmp/second.json
+          second=$?
+          set -e
+          test "$first" -eq 1 && test "$second" -eq 1
+          cmp /tmp/first.json /tmp/second.json
